@@ -121,6 +121,7 @@ object SwiftRequiredKeys {
         uuids = setOf("id", "occurrenceID", "sourceID", "followsVideo"),
     ) {
         one("start") { editTime }; one("localOrigin") { editTime }; one("mapping") { playbackMap }
+        one("speed") { type("SpeedSettings", "id", "rate", uuids = setOf("id")) }
         one("fadeIn") { type("AudioEdgeFade", "seconds", "elapsed") }; one("fadeOut") { type("AudioEdgeFade", "seconds", "elapsed") }
         many("enhancements") { type("AudioEnhancementRegion", "id", "interval", "effects", uuids = setOf("id")) { one("interval") { editInterval }; many("effects") { audioEffect } } }
         many("censorRegions") {
@@ -132,7 +133,8 @@ object SwiftRequiredKeys {
         many("subtitleWords") { subtitleWord }
     }
     val videoItem: Type = type("VideoTimelineItem", "occurrenceID", "start", "content", "layer", "localOrigin", "mapping", uuids = setOf("occurrenceID")) {
-        one("start") { editTime }; one("localOrigin") { editTime }; one("mapping") { playbackMap }; one("content") { timelineClip }
+        one("start") { editTime }; one("localOrigin") { editTime }; one("mapping") { playbackMap }
+        one("speed") { type("SpeedSettings", "id", "rate", uuids = setOf("id")) }; one("content") { timelineClip }
     }
     val videoPlacement: Type = type("VideoPlacement", "x", "y", "width", "height", "framing", "fill", "order") {
         one("framing") { transitionFraming }; one("motion") { effectAnimation }; one("edgeCrop") { type("PlacementEdgeCrop", "left", "right", "top", "bottom") }

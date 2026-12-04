@@ -432,6 +432,7 @@ object TrackClipboard {
                 id = fresh(item.id),
                 occurrenceID = fresh(item.occurrenceID),
                 followsVideo = item.followsVideo?.let(::fresh),
+                speed = item.speed?.let { it.copy(id = fresh(it.id)) },
                 start = item.start + position,
                 subtitleWords = item.subtitleWords?.map { it.copy(id = fresh(it.id), phraseID = fresh(it.phraseID)) },
                 enhancements = item.enhancements.map { it.copy(id = fresh(it.id)) },

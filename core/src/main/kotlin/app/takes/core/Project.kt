@@ -379,6 +379,8 @@ data class TimelineClip(
 
     /** The oldest schema whose readers understand everything this clip uses. */
     val schema: Int get() = when {
+        // Readers before 27 reject speeds outside 0.25x..4x.
+        speed?.let { it.rate < 0.25 || it.rate > 4.0 } == true -> SPEED_EXTENDED_SCHEMA
         // Readers before it would show a grade, a framing or an effect over all of the clip, or lose a piece's clock.
         scoped -> SCOPED_EFFECTS_SCHEMA
         // Readers before 25 would draw a card's headline alone.
@@ -429,6 +431,8 @@ data class TimelineClip(
          * effects of an item). The original's 13, 15 and 16.
          */
         const val SCOPED_EFFECTS_SCHEMA = 26
+        /** Readers before it reject speeds outside 0.25x..4x or independent audio speed. */
+        const val SPEED_EXTENDED_SCHEMA = 27
     }
 }
 
@@ -559,6 +563,7 @@ data class EditSnapshot(val state: EditState, val captureCursor: Int, val timeli
         (timeline?.video?.map { it.content } ?: state.clips).maxOfOrNull { it.schema } ?: 0,
         if (state.outputSize != null) EditState.OUTPUT_SIZE_SCHEMA else 0,
         if (timeline?.let(ScopedEffects::spans) == true) TimelineClip.SCOPED_EFFECTS_SCHEMA else 0,
+        if (timeline?.audio?.any { it.speed != null } == true) TimelineClip.SPEED_EXTENDED_SCHEMA else 0,
     )
 
     companion object {
@@ -950,7 +955,7 @@ data class Project(
     }
 
     companion object {
-        const val LATEST_READABLE_SCHEMA = TimelineClip.SCOPED_EFFECTS_SCHEMA
+        const val LATEST_READABLE_SCHEMA = TimelineClip.SPEED_EXTENDED_SCHEMA
         const val BOOKMARK_EVENT = "bookmark"
         private const val MAX_DURATION = 604800.0
         private const val HEX = "0123456789abcdef"

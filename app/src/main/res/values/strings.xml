@@ -720,7 +720,10 @@
     <string name="recorder_inserting_at">Inserting at %1$s</string>
     <string name="recorder_at_end">Record at the end</string>
     <string name="editor_speed">Speed</string>
-    <string name="speed_note">The whole clip plays slower or faster, picture and sound, and the pitch of voices is kept. Later clips move.</string>
+    <string name="speed_note">Voice pitch is preserved. Text follows the footage, so its duration changes too. Slow motion repeats source frames.</string>
+    <string name="speed_mixed">Mixed</string>
+    <string name="speed_decrease">Decrease speed</string>
+    <string name="speed_increase">Increase speed</string>
     <string name="speed_apply">Apply</string>
     <string name="speed_remove">Remove speed</string>
     <string name="speed_slider">Playback speed</string>

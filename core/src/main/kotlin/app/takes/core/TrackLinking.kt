@@ -184,8 +184,12 @@ object TrackLinking {
         val (removed, kept) = timeline.links.partition { link -> link.members.any { it in ids } }
         if (removed.isEmpty()) return timeline
         val members = removed.flatMapTo(HashSet()) { it.members }
+        val videoById = timeline.video.associateBy { it.id }
         return timeline.copy(
-            audio = timeline.audio.map { if (it.id in members && it.followsVideo != null) it.copy(followsVideo = null) else it },
+            audio = timeline.audio.map {
+                val parent = it.followsVideo
+                if (it.id in members && parent != null) it.copy(followsVideo = null, speed = videoById[parent]?.content?.speed) else it
+            },
             links = kept,
         )
     }
@@ -279,7 +283,7 @@ object TrackLinking {
             val picture = pictures.firstOrNull {
                 it.occurrenceID == sound.occurrenceID && it.content.sourceID == sound.sourceID && it.start == sound.start && it.mapping == sound.mapping
             }
-            if (picture != null) sound.copy(followsVideo = picture.id) else sound
+            if (picture != null) sound.copy(followsVideo = picture.id, speed = null) else sound
         }
         return TimelineLinkOutcome.Done(SelectedTimeline(scoped.timeline.copy(audio = audio, links = links).pruned(), chosen))
     }

@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,8 +39,10 @@ import androidx.compose.ui.unit.sp
 import app.takes.core.EditState
 import app.takes.core.RangeEditing
 import app.takes.core.SpeedSettings
+import app.takes.core.TimelineSelection
 import app.takes.core.ToolCompare
 import app.takes.core.newID
+import app.takes.core.toTimeline
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -53,41 +58,74 @@ private val RemoveRed = Color(0xFFFF6961)
  * at the ends of a range ([scoped]); [from] is the saved edit then.
  */
 internal class Pacing(
-    val from: EditState, val base: EditState, val ids: List<String>, val scoped: RangeEditing.Scoped?, val label: String?, initial: Double,
-    /** The id the speed is saved under on every clip: the one opened from its chip, else a new one (EditorTools.swift:428, 703). */
+    val from: EditState,
+    val base: EditState,
+    val ids: List<String>,
+    val selection: TimelineSelection,
+    val scoped: RangeEditing.Scoped?,
+    val label: String?,
+    initial: Double,
+    mixed: Boolean = false,
+    /** The id the speed is saved under on every item: the one opened from its chip, else a new one (EditorTools.swift:428, 703). */
     val id: String = newID(),
 ) {
     var rate by mutableDoubleStateOf(SpeedSettings.stepped(initial))
     var settled by mutableDoubleStateOf(rate)
+    var mixedSpeeds by mutableStateOf(mixed)
     /** Before: the clips as recorded (EditorTools.swift:369, 704). */
     var original by mutableStateOf(false)
-    /** Whether the clips had a speed when the tool opened: it can then be removed (EditorTools.swift:1096-1100). */
-    val existing = base.clips.any { it.id in ids && it.speed != null }
+    /** Whether any targeted video or independent audio item had a speed when the tool opened. */
+    val existing = base.clips.any { it.id in ids && it.speed != null } ||
+        base.toTimeline().audio.any { it.id in selection.audio && it.followsVideo == null && it.speed != null }
 
     private var made: Pair<Double, EditState>? = null
 
-    /** What the editor shows: the clips at the rate, or Before as recorded. */
+    fun selectRate(value: Double, commitPreview: Boolean = false) {
+        val next = SpeedSettings.stepped(value)
+        mixedSpeeds = false
+        rate = next
+        if (commitPreview) settled = next
+        made = null
+    }
+
+    /** What the editor shows: the items at the rate, or Before as recorded. */
     val shown: EditState
         get() {
+            if (mixedSpeeds && !original) return base
             val playing = if (original) 1.0 else settled
             made?.let { if (it.first == playing) return it.second }
-            return ToolCompare.paced(base, ids, playing).also { made = playing to it }
+            val next = if (selection.audio.isNotEmpty() || selection.video.isNotEmpty()) {
+                ToolCompare.paced(base, selection, playing)
+            } else {
+                ToolCompare.paced(base, ids, playing)
+            }
+            return next.also { made = playing to it }
         }
 
     /** The edit with the rate applied, or with the speed removed. */
-    fun applied(removing: Boolean = false): EditState = ToolCompare.paced(base, ids, if (removing) 1.0 else rate, id)
+    fun applied(removing: Boolean = false): EditState {
+        if (mixedSpeeds && !removing) return base
+        val targetRate = if (removing) 1.0 else rate
+        val removingOnly = if (removing) id else null
+        return if (selection.audio.isNotEmpty() || selection.video.isNotEmpty()) {
+            ToolCompare.paced(base, selection, targetRate, id, removingOnly)
+        } else {
+            ToolCompare.paced(base, ids, targetRate, id)
+        }
+    }
 }
 
 /**
- * The Speed tool, as the original's (EditorTools.swift:1311-1315), in place of
- * the timeline with the editor's preview playing the clips at the rate: Cancel
- * and Apply, Before and After, the rate in large type, a slider from 0.25× to
- * 4× in steps of 0.05, and four quick choices. Nothing is saved until [apply];
- * [remove] plays the clips as recorded again.
+ * The Speed tool, as the original's (EditorTools.swift), in place of the
+ * timeline with the editor's preview playing the items at the rate: Cancel and
+ * Apply, Before and After, percentage with 1% steppers, a logarithmic slider
+ * from 5% to 1000% centered at 100%, and quick choices.
  */
 @Composable
 internal fun SpeedPanel(work: Pacing, apply: () -> Unit, remove: () -> Unit, cancel: () -> Unit, modifier: Modifier = Modifier) {
     val name = stringResource(R.string.speed_slider)
+    val percent = (work.rate * 100).roundToInt()
+    val display = if (work.mixedSpeeds) stringResource(R.string.speed_mixed) else "$percent%"
     Column(modifier.fillMaxWidth().background(Color(0xFF1B1D21))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = cancel) { Text(stringResource(R.string.common_cancel)) }
@@ -100,16 +138,36 @@ internal fun SpeedPanel(work: Pacing, apply: () -> Unit, remove: () -> Unit, can
         BeforeAfter(work.original, { work.original = it })
         // Scrolls where the screen is short, as in landscape.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Text(speedLabel(work.rate), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
-            val steps = ((SpeedSettings.MAXIMUM_RATE - SpeedSettings.MINIMUM_RATE) / SpeedSettings.STEP).roundToInt() - 1
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { work.selectRate((percent - 1) / 100.0, commitPreview = true) },
+                    enabled = percent > (SpeedSettings.MINIMUM_RATE * 100).roundToInt(),
+                ) {
+                    Icon(Icons.Outlined.Remove, stringResource(R.string.speed_decrease), tint = Color.White)
+                }
+                Text(display, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
+                IconButton(
+                    onClick = { work.selectRate((percent + 1) / 100.0, commitPreview = true) },
+                    enabled = percent < (SpeedSettings.MAXIMUM_RATE * 100).roundToInt(),
+                ) {
+                    Icon(Icons.Outlined.Add, stringResource(R.string.speed_increase), tint = Color.White)
+                }
+            }
             Slider(
-                value = work.rate.toFloat(), onValueChange = { work.rate = SpeedSettings.stepped(it.toDouble()) },
+                value = SpeedSettings.sliderPosition(work.rate).toFloat(),
+                onValueChange = { work.selectRate(SpeedSettings.rateFromSlider(it.toDouble())) },
                 onValueChangeFinished = { work.settled = work.rate },
-                valueRange = SpeedSettings.MINIMUM_RATE.toFloat()..SpeedSettings.MAXIMUM_RATE.toFloat(), steps = steps,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = name; stateDescription = speedLabel(work.rate) },
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = name; stateDescription = display },
             )
             FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                for (quick in listOf(0.5, 1.0, 1.5, 2.0)) FilterChip(abs(work.rate - quick) < 0.001, onClick = { work.rate = quick; work.settled = quick }, label = { Text(speedLabel(quick)) })
+                for (quick in listOf(0.05, 0.5, 1.0, 1.5, 2.0, 10.0)) {
+                    FilterChip(
+                        !work.mixedSpeeds && abs(work.rate - quick) < 0.001,
+                        onClick = { work.selectRate(quick, commitPreview = true) },
+                        label = { Text(speedLabel(quick)) },
+                    )
+                }
             }
             Text(stringResource(R.string.speed_note), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
             if (work.existing) {

@@ -1,6 +1,8 @@
 package app.takes.core
 
 import kotlinx.serialization.Serializable
+import kotlin.math.ln
+import kotlin.math.pow
 
 /** A constant playback rate for a clip: 2 plays twice as fast and takes half the time. */
 @Serializable
@@ -9,15 +11,33 @@ data class SpeedSettings(val id: String = newID(), val rate: Double = 1.0) {
     val valid: Boolean get() = rate.isFinite() && rate in MINIMUM_RATE..MAXIMUM_RATE
 
     companion object {
-        const val MINIMUM_RATE = 0.25
-        const val MAXIMUM_RATE = 4.0
+        const val MINIMUM_RATE = 0.05
+        const val MAXIMUM_RATE = 10.0
 
-        /** The step of the Speed tool's slider, as the original's (EditorTools.swift:1312). */
-        const val STEP = 0.05
+        /** The step of the Speed tool, 1% (EditorTools.swift). */
+        const val STEP = 0.01
 
-        /** [rate] on the slider's grid of twentieths ([STEP]) and inside its range, free of rounding noise. */
+        /** [rate] on the 1% grid ([STEP]) and inside its range, free of rounding noise. */
         fun stepped(rate: Double): Double =
-            (Math.round(rate * 20) / 20.0).coerceIn(MINIMUM_RATE, MAXIMUM_RATE)
+            (Math.round(rate * 100) / 100.0).coerceIn(MINIMUM_RATE, MAXIMUM_RATE)
+
+        /** Slider position in `0.0..1.0` with normal speed `1.0` at the midpoint `0.5`. */
+        fun sliderPosition(rate: Double): Double {
+            val clamped = rate.coerceIn(MINIMUM_RATE, MAXIMUM_RATE)
+            val scale = if (clamped < 1.0) -ln(MINIMUM_RATE) else ln(MAXIMUM_RATE)
+            return (0.5 + 0.5 * ln(clamped) / scale).coerceIn(0.0, 1.0)
+        }
+
+        /** Playback rate for a slider [position] in `0.0..1.0`, rounded to 1%. */
+        fun rateFromSlider(position: Double): Double {
+            val clamped = position.coerceIn(0.0, 1.0)
+            val rate = if (clamped < 0.5) {
+                MINIMUM_RATE.pow(1.0 - 2.0 * clamped)
+            } else {
+                MAXIMUM_RATE.pow(2.0 * clamped - 1.0)
+            }
+            return stepped(rate)
+        }
     }
 }
 
@@ -71,6 +91,6 @@ object SpeedMapping {
     /** On a held frame everything up to it is at its start and everything after at its end. */
     fun timelineTime(time: Double, hold: FrozenFrameSegment): Double = if (time <= hold.sourceTime) 0.0 else hold.duration
 
-    const val MINIMUM_PLAYBACK_RATE = 0.125
-    const val MAXIMUM_PLAYBACK_RATE = 6.0
+    const val MINIMUM_PLAYBACK_RATE = 1.0 / 32.0
+    const val MAXIMUM_PLAYBACK_RATE = 32.0
 }

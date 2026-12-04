@@ -236,6 +236,11 @@ class TimelineNavigation private constructor(
                 builder.cut(item.start).cut(item.end)
                 sound(item.audio, item.start, item.end)
             }
+            for (item in state.layered?.audio.orEmpty()) {
+                if (item.followsVideo == null && item.speed != null && item.speed.rate != 1.0) {
+                    builder.change(recipe("speed", SpeedSettings.serializer(), item.speed), item.start.seconds, item.end.seconds)
+                }
+            }
             builder.subtitles(SubtitleEditing.cues(state).minOfOrNull { it.start })
             return builder.build()
         }

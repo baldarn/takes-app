@@ -89,14 +89,55 @@ class SpeedTest {
     }
 
     @Test fun ratesAreLimited() {
-        assertTrue(SpeedSettings(rate = 0.25).valid && SpeedSettings(rate = 4.0).valid)
-        assertFalse(SpeedSettings(rate = 0.24).valid)
-        assertFalse(SpeedSettings(rate = 4.01).valid)
+        assertTrue(SpeedSettings(rate = 0.05).valid && SpeedSettings(rate = 10.0).valid)
+        assertFalse(SpeedSettings(rate = 0.04).valid)
+        assertFalse(SpeedSettings(rate = 10.01).valid)
         assertFalse(SpeedSettings(rate = Double.NaN).valid)
         // Playback tolerates more than one setting may ask for, for speed effects on top.
-        assertEquals(6.0, SpeedMapping.rate(SpeedSettings(rate = 4.0), sequenceRate = 2.0), 0.0)
-        assertEquals(0.125, SpeedMapping.rate(SpeedSettings(rate = 0.25), sequenceRate = 0.25), 0.0)
+        assertEquals(32.0, SpeedMapping.rate(SpeedSettings(rate = 10.0), sequenceRate = 4.0), 0.0)
+        assertEquals(1.0 / 32.0, SpeedMapping.rate(SpeedSettings(rate = 0.05), sequenceRate = 0.25), 0.0)
         assertEquals(1.0, SpeedMapping.rate(null), 0.0)
+    }
+
+    @Test fun sliderCurveCentersNormalSpeedAndRoundTripsLimits() {
+        assertEquals(0.5, SpeedSettings.sliderPosition(1.0), 1e-9)
+        assertEquals(1.0, SpeedSettings.rateFromSlider(0.5), 1e-9)
+        assertEquals(0.0, SpeedSettings.sliderPosition(0.05), 1e-9)
+        assertEquals(0.05, SpeedSettings.rateFromSlider(0.0), 1e-9)
+        assertEquals(1.0, SpeedSettings.sliderPosition(10.0), 1e-9)
+        assertEquals(10.0, SpeedSettings.rateFromSlider(1.0), 1e-9)
+    }
+
+    @Test fun independentAudioSpeedScalesDurationAndPreservesUponUnlink() {
+        val source = SourceMedia(id = "S1", filename = "s1.mp4", duration = 8.0, recordedAt = 0L)
+        val audioSource = SourceMedia(id = "A1", filename = "a1.m4a", duration = 8.0, recordedAt = 0L, audioOnly = true)
+        val clip = TimelineClip(id = "V1", sourceID = source.id, start = 0.0, end = 4.0)
+        val map = SourcePlaybackMap(listOf(PlaybackRun(EditTime.of(4.0), 0.0, 4.0)))
+        val linkedAudio = AudioTimelineItem(
+            id = "L1", occurrenceID = "O1", sourceID = source.id, start = EditTime.ZERO,
+            mapping = map, followsVideo = clip.id,
+        )
+        val independentAudio = AudioTimelineItem(
+            id = "I1", occurrenceID = "O2", sourceID = audioSource.id, start = EditTime.ZERO,
+            mapping = map,
+            fadeIn = AudioEdgeFade(seconds = 1.0),
+        )
+        val timeline = TrackTimeline(
+            video = listOf(VideoTimelineItem(occurrenceID = "O1", start = EditTime.ZERO, content = clip, mapping = map)),
+            audio = listOf(linkedAudio, independentAudio),
+            links = listOf(TimelineLink(members = setOf(clip.id, linkedAudio.id))),
+        )
+        val fast = TrackEditing.settingSpeed(timeline, SpeedSettings(id = "SP1", rate = 10.0), TimelineSelection(audio = setOf("I1")))
+        val updated = fast.audio.first { it.id == "I1" }
+        assertEquals(0.4, updated.mapping.duration.seconds, 1e-4)
+        assertEquals(10.0, updated.independentRate, 1e-6)
+        assertEquals(0.4, updated.fadeIn?.seconds ?: 0.0, 1e-4)
+
+        val unlinked = TrackLinking.unlinked(
+            TrackEditing.settingSpeed(timeline, SpeedSettings(id = "SP2", rate = 0.05), TimelineSelection(video = setOf("V1"))),
+            TimelineSelection(video = setOf("V1")),
+        )
+        assertEquals(0.05, unlinked.audio.first { it.id == "L1" }.speed?.rate ?: 0.0, 1e-6)
     }
 
     @Test fun speedWritesTheOriginalFields() {
@@ -120,7 +161,7 @@ class SpeedTest {
         val slow = TimelineEditing.setSpeed(state, 0, 0.5)!!
         assertEquals(16.0, slow.clips[0].duration, 0.0)
         assertNull(TimelineEditing.setSpeed(state, 0, 1.0))                       // already normal
-        assertNull(TimelineEditing.setSpeed(state, 0, 5.0))                       // outside the limits
+        assertNull(TimelineEditing.setSpeed(state, 0, 11.0))                      // outside the limits
         assertNull(TimelineEditing.setSpeed(fast, 0, 2.0))
         assertNull(TimelineEditing.setSpeed(fast, 0, 1.0)!!.clips[0].speed)
         assertEquals(fast.clips[0].speed!!.id, TimelineEditing.setSpeed(fast, 0, 3.0)!!.clips[0].speed!!.id)
@@ -152,13 +193,13 @@ class SpeedTest {
         assertEquals(project, Project.readManifest(manifest) { files.getValue(it) })
     }
 
-    @Test fun sliderRatesLieOnTheGridOfFiveHundredths() {
+    @Test fun sliderRatesLieOnTheGridOfOneHundredth() {
         assertEquals(1.35, SpeedSettings.stepped(1.3499999), 0.0)
-        assertEquals(1.35, SpeedSettings.stepped(1.36), 0.0)
-        assertEquals(0.25, SpeedSettings.stepped(0.1), 0.0)
-        assertEquals(4.0, SpeedSettings.stepped(4.2), 0.0)
+        assertEquals(1.36, SpeedSettings.stepped(1.36), 0.0)
+        assertEquals(0.05, SpeedSettings.stepped(0.01), 0.0)
+        assertEquals(10.0, SpeedSettings.stepped(10.2), 0.0)
         // Every point of the grid is a rate a clip may hold.
-        for (step in 5..80) assertTrue(SpeedSettings(rate = SpeedSettings.stepped(step * 0.05)).valid)
+        for (step in 5..1000) assertTrue(SpeedSettings(rate = SpeedSettings.stepped(step * 0.01)).valid)
         assertEquals("0.7", SpeedSettings.stepped(0.7000001).toString())
     }
 }

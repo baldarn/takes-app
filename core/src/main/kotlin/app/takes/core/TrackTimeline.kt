@@ -118,6 +118,8 @@ data class AudioTimelineItem(
     val mapping: SourcePlaybackMap,
     val localOrigin: EditTime = EditTime.ZERO,
     val followsVideo: String? = null,
+    /** Speed recipe on an independent sound; linked sound inherits its picture's recipe. */
+    val speed: SpeedSettings? = null,
     val volumeDB: Double = 0.0,
     val muted: Boolean = false,
     val fadeIn: AudioEdgeFade? = null,
@@ -140,6 +142,54 @@ data class AudioTimelineItem(
 
     /** The item with its censors replaced; none are saved as no key at all. */
     fun withCensors(regions: List<AudioCensorRegion>): AudioTimelineItem = copy(censorRegions = regions.ifEmpty { null })
+
+    /** The effective constant rate of an independent sound, inferred from [mapping] when no [speed] is stored. */
+    val independentRate: Double
+        get() {
+            speed?.let { return it.rate }
+            val moving = mapping.runs.filter { !it.isHold }
+            val first = moving.firstOrNull() ?: return 1.0
+            val rate = kotlin.math.round(((first.sourceEnd - first.sourceStart) / first.duration.seconds) * 100) / 100.0
+            if (rate !in SpeedSettings.MINIMUM_RATE..SpeedSettings.MAXIMUM_RATE) return 1.0
+            if (moving.any { kotlin.math.abs((it.sourceEnd - it.sourceStart) / rate - it.duration.seconds) > 0.00002 }) return 1.0
+            return rate
+        }
+
+    /** Returns a copy with [value] applied to its playback map, fades, enhancements and censors. */
+    fun withIndependentSpeed(value: SpeedSettings?): AudioTimelineItem {
+        val factor = independentRate / (value?.rate ?: 1.0)
+        if (kotlin.math.abs(factor - 1.0) <= 0.0000001) return copy(speed = value)
+        val oldDuration = mapping.duration
+        var elapsed = 0.0
+        var previous = EditTime.ZERO
+        val newRuns = mapping.runs.map { run ->
+            elapsed += run.duration.seconds * factor
+            val boundary = maxOf(previous + EditTime(1L), EditTime.of(elapsed))
+            val duration = boundary - previous
+            previous = boundary
+            run.copy(duration = duration)
+        }
+        fun scaled(time: EditTime): EditTime = if (time == oldDuration) previous else EditTime.of(time.seconds * factor)
+        fun scaled(part: EditInterval): EditInterval = EditInterval(scaled(part.start), scaled(part.end))
+        return copy(
+            mapping = SourcePlaybackMap(newRuns),
+            enhancements = enhancements.mapNotNull { region ->
+                val interval = scaled(region.interval)
+                if (interval.isEmpty) null else region.copy(interval = interval)
+            },
+            censorRegions = censors.mapNotNull { region ->
+                val interval = scaled(region.interval)
+                if (interval.isEmpty) null else region.copy(
+                    interval = interval,
+                    phaseOrigin = scaled(region.phaseOrigin),
+                    envelopeInterval = region.envelopeInterval?.let(::scaled),
+                )
+            }.ifEmpty { null },
+            fadeIn = fadeIn?.fitted(oldDuration, previous),
+            fadeOut = fadeOut?.fitted(oldDuration, previous),
+            speed = value,
+        )
+    }
 
     /**
      * The piece [part] of the item, in the item's own ticks, under [id]: its

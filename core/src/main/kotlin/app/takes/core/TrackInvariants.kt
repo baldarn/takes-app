@@ -91,6 +91,7 @@ object TrackInvariants {
             if (!valid(item.mapping, item.sourceID)) return Violation.Mapping
             if (!item.volumeDB.isFinite() || item.volumeDB !in ClipAudio.MINIMUM_DB..ClipAudio.MAXIMUM_DB) return Violation.Level
             if (item.fadeIn?.valid == false || item.fadeOut?.valid == false) return Violation.Fade
+            if (item.speed?.valid == false) return Violation.Mapping
         }
         val linked = HashSet<String>()
         for (link in timeline.links) {

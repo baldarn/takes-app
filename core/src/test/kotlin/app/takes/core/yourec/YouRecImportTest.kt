@@ -282,7 +282,7 @@ class YouRecImportTest {
             val error = assertThrows(ProjectException::class.java) { YouRecCodec.import(text.toByteArray(), { steps.getValue(it) }) }
             assertEquals(ProjectException.Reason.InvalidDocument, error.reason)
         }
-        refused(manifest.replace("\"schemaVersion\":6", "\"schemaVersion\":17"))
+        refused(manifest.replace("\"schemaVersion\":6", "\"schemaVersion\":18"))
         refused(manifest.replace("\"recordingHistoryVersion\":1", "\"recordingHistoryVersion\":2"))
         refused(manifest.replace("\"historyCursor\":1", "\"historyCursor\":2"))
         refused(manifest.replace("784111111.25", "\"yesterday\""))
