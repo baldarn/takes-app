@@ -318,10 +318,17 @@ private fun Editor(project: Project, store: ProjectStore, exporter: Exporter, mo
     val pixelsPerSecond = with(LocalDensity.current) { scale.dp.toPx() }
     val scroll = rememberScrollState()
 
+    val remote = remember { RemoteEditorServer() }
+    var remoteOpen by remember { mutableStateOf(false) }
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) editor.pause() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                editor.pause()
+                if (remote.running) remote.stop()
+            }
+        }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer); editor.release() }
+        onDispose { owner.lifecycle.removeObserver(observer); remote.stop(); editor.release() }
     }
     // Watching the movie or waiting for an export must not let the screen turn off.
     val view = LocalView.current
@@ -1028,6 +1035,11 @@ private fun Editor(project: Project, store: ProjectStore, exporter: Exporter, mo
             // Beside the tools with large text there is no room for the name: the original's header in landscape has none (EditorView.swift:428).
             if (landscape && accessible) Spacer(Modifier.weight(1f))
             else Text(project.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (remote.peer != null) {
+                TextButton(onClick = { remoteOpen = true }, Modifier.widthIn(min = 48.dp)) {
+                    Text(stringResource(R.string.ai_server_connected_short), color = Color(0xFF34C759), fontWeight = FontWeight.Bold)
+                }
+            }
             // Undo and Redo as wide as their icons and Export with less room around its name, so that beside the picture in
             // landscape the five fit and Export is not broken over two lines.
             TextButton(onClick = { editor.pause(); marks = marks.cleared(); store.undo(project.id) }, Modifier.widthIn(min = 48.dp), enabled = project.canUndo && subtitling == null && titling == null && imaging == null && transitioning == null && moving == null && placementWork == null) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.editor_undo)) }
@@ -2442,8 +2454,32 @@ private fun Editor(project: Project, store: ProjectStore, exporter: Exporter, mo
                             ?: if (marks.range != null) regions.map { it.clipID }.toSet() else emptySet()
                         ToolRegions.listed(regions, at, ids, marks.range?.let { it.start..it.end })
                     },
-                    editRegion = openRegion, snap = snap, close = { toolsOpen = false },
+                    editRegion = openRegion, snap = snap, openRemote = { remoteOpen = true }, close = { toolsOpen = false },
                 )
+            }
+            val canRemoteEdit = subtitling == null && titling == null && imaging == null && transitioning == null &&
+                moving == null && placementWork == null && cropping == null && coloring == null && pacing == null &&
+                pausing == null && audioTool == null && effecting == null && !choosingExport && exporter.progress == null
+            LaunchedEffect(project.id, saved, canRemoteEdit) {
+                remote.api.attach(
+                    id = project.id,
+                    edit = { saved },
+                    playhead = { playhead },
+                    canEdit = { canRemoteEdit },
+                    commit = { next, _, pos -> commit(next, pos ?: playhead); true },
+                    transport = { action, t ->
+                        when (action) {
+                            "seek" -> { val target = (t ?: 0.0).coerceIn(0.0, saved.duration); jump(target); target }
+                            "play" -> { editor.play(playhead); playhead }
+                            "pause" -> { editor.pause(); playhead }
+                            else -> playhead
+                        }
+                    },
+                    announce = { feedback = it },
+                )
+            }
+            if (remoteOpen || remote.pending != null) {
+                RemoteEditorDialog(remote, store, project) { remoteOpen = false }
             }
             // A project made before the movie took its sound's length is shown the longer one once, and chooses.
             val pastPicture = if (withSound) 0.0 else MovieLength.pastPicture(saved)
