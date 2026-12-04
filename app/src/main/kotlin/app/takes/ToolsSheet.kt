@@ -122,7 +122,7 @@ internal fun ToolsSheet(
     insertAt: String, overlayScope: String, scope: String,
     entries: Map<SheetTool, SheetEntry>, canCensor: Boolean, cover: (() -> Unit)?,
     regions: List<ToolRegion>, editRegion: (ToolRegion) -> Unit,
-    snap: SnapSetting, close: () -> Unit,
+    snap: SnapSetting, openRemote: (() -> Unit)? = null, close: () -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var censorHelp by remember { mutableStateOf(false) }
@@ -182,6 +182,15 @@ internal fun ToolsSheet(
             HorizontalDivider(Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = 0.08f))
             Text(stringResource(R.string.settings_title), Modifier.semantics { heading() }, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             EditorSettingsSection(snap)
+            if (openRemote != null) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { choose(openRemote) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.ai_server_title), color = Color.White, modifier = Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted)
+                }
+            }
             Spacer(Modifier.heightIn(min = 8.dp))
         }
     }
