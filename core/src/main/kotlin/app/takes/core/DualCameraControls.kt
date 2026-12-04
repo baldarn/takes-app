@@ -162,4 +162,19 @@ object DualCameraControls {
             ?: candidates.firstOrNull { it.id == current?.id } ?: candidates.firstOrNull() ?: return null
         return next to if (firstSlot) next.second.id == camera.id else next.first.id == camera.id
     }
+
+    /**
+     * One configuration tried when binding two cameras: [stabilize], a [fixedRate] of 30 fps, and falling back to
+     * 720p ([hd]) where 1080p fails to start concurrently on a device.
+     */
+    data class Attempt(val stabilize: Boolean, val fixedRate: Boolean, val hd: Boolean = false)
+
+    /**
+     * Ordered configurations to try when binding two cameras: preferred stabilization and fixed 30 fps first, then
+     * relaxing fixed rate, stabilization, and finally 1080p before giving up.
+     */
+    fun attempts(stabilization: Boolean): List<Attempt> =
+        listOf(stabilization, false).distinct().flatMap { stabilize ->
+            listOf(true, false).map { fixed -> Attempt(stabilize = stabilize, fixedRate = fixed, hd = false) }
+        } + Attempt(stabilize = false, fixedRate = false, hd = true)
 }

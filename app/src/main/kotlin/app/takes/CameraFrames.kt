@@ -912,6 +912,8 @@ class CameraFrames(context: Context) {
             inputs[feed]?.setOnFrameAvailableListener(null)
             sizes[feed] = request.resolution
             stamps[feed] = 0
+            keptStamps[feed][0] = 0L
+            keptStamps[feed][1] = 0L
             val surfaceTexture = SurfaceTexture(textures[feed]).apply { setDefaultBufferSize(request.resolution.width, request.resolution.height) }
             val surface = Surface(surfaceTexture)
             inputs[feed] = surfaceTexture
