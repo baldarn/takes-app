@@ -275,9 +275,26 @@ class CaptureController(private val context: Context, private val store: Project
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
 
+    private var micSilenced = false
+
     // Show the input really in use, so a wrong microphone is noticed whatever was chosen.
     private val routes = object : AudioManager.AudioRecordingCallback() {
-        override fun onRecordingConfigChanged(configurations: List<AudioRecordingConfiguration>) = showActiveMicrophone(configurations)
+        override fun onRecordingConfigChanged(configurations: List<AudioRecordingConfiguration>) {
+            showActiveMicrophone(configurations)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val silenced = configurations.any { it.isClientSilenced }
+                if (silenced && !micSilenced) {
+                    micSilenced = true
+                    if (phase == Phase.Recording) pause()
+                } else if (!silenced && micSilenced) {
+                    micSilenced = false
+                    if (inFront && attached) {
+                        refreshMicrophones()
+                        listen()
+                    }
+                }
+            }
+        }
     }
 
     private fun showActiveMicrophone(configurations: List<AudioRecordingConfiguration>) {
@@ -1693,7 +1710,20 @@ class CaptureController(private val context: Context, private val store: Project
         if (playbackFocus != null) return
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener { focus ->
+                when (focus) {
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS -> {
+                        if (phase == Phase.Recording) pause()
+                        meter.stopListening()
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        if (inFront && attached) {
+                            refreshMicrophones()
+                            listen()
+                        }
+                    }
+                }
+            }
             .build()
         if (audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) playbackFocus = request
     }
