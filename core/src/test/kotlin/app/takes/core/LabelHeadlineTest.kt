@@ -153,7 +153,7 @@ class LabelHeadlineTest {
         val clip = base.edit.clips[0].copy(id = "C1", texts = listOf(title))
         val project = LegacyProject.commit(base, EditState(listOf(clip), base.edit.captureBase), now = 3)
         assertEquals(TimelineClip.LABEL_HEADLINE_SCHEMA, project.schemaVersion)
-        assertEquals(TimelineClip.LABEL_HEADLINE_SCHEMA + 1, Project.LATEST_READABLE_SCHEMA) // effects on part of a clip or across pieces (26) came after
+        assertEquals(TimelineClip.LABEL_HEADLINE_SCHEMA + 2, Project.LATEST_READABLE_SCHEMA) // effects on part of a clip or across pieces (26) and 5-1000% / audio speeds (27) came after
         project.validate()
         val files = mutableMapOf<String, ByteArray>()
         val manifest = project.manifest { name, data -> files[name] = data }

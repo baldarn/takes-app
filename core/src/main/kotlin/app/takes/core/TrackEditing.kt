@@ -1009,6 +1009,75 @@ object TrackEditing {
     }
 
     /**
+     * Applies [speed] (or removes it when null) to the selected video and
+     * independent audio items in [selection], optionally restricted to recipes
+     * matching [removingOnly]. Keeps touching pieces of the same take together
+     * without shifting parallel tracks (YouRec/TrackTimeline.swift `setSpeed`).
+     */
+    fun settingSpeed(
+        timeline: TrackTimeline,
+        speed: SpeedSettings?,
+        selection: TimelineSelection,
+        removingOnly: String? = null,
+    ): TrackTimeline {
+        if (speed != null && !speed.valid) return timeline
+        val rate = speed?.rate ?: 1.0
+        val clips = timeline.projectedClips.map { clip ->
+            if (clip.id !in selection.video || clip.frozenFrame != null) return@map clip
+            if (removingOnly != null && clip.speed?.id != removingOnly) return@map clip
+            if ((clip.speed?.rate ?: 1.0) == rate && (speed != null || clip.speed == null)) return@map clip
+            clip.copy(speed = speed)
+        }
+        var result = replacingVideoContents(timeline, clips)
+        val updatedAudio = result.audio.map { item ->
+            if (item.id !in selection.audio || item.followsVideo != null) return@map item
+            if (removingOnly != null && item.speed?.id != removingOnly) return@map item
+            if (item.independentRate == rate && (speed != null || item.speed == null)) return@map item
+            item.withIndependentSpeed(speed)
+        }
+        result = result.copy(audio = updatedAudio)
+
+        data class Piece(val id: String, val occurrence: String, val interval: EditInterval)
+        fun starts(old: List<Piece>, current: Map<String, EditInterval>, selected: Set<String>): Map<String, EditTime> {
+            val ends = HashMap<String, MutableMap<EditTime, EditTime>>()
+            val selectedEnds = HashMap<EditTime, MutableSet<EditTime>>()
+            val positions = HashMap<String, EditTime>()
+            for (piece in old.sortedBy { it.interval.start }) {
+                val interval = current[piece.id] ?: continue
+                val edge = piece.interval.start
+                var start = interval.start
+                if (start == edge) {
+                    val next = ends[piece.occurrence]?.get(edge)
+                    if (next != null) {
+                        start = next
+                    } else if (piece.id in selected) {
+                        val candidateEnds = selectedEnds[edge]
+                        if (candidateEnds != null && candidateEnds.size == 1) start = candidateEnds.first()
+                    }
+                }
+                val end = start + interval.duration
+                ends.getOrPut(piece.occurrence) { HashMap() }[piece.interval.end] = end
+                if (piece.id in selected) selectedEnds.getOrPut(piece.interval.end) { HashSet() } += end
+                if (start != interval.start) positions[piece.id] = start
+            }
+            return positions
+        }
+
+        val linked = timeline.links.flatMapTo(HashSet()) { it.members }
+        val pictures = timeline.video.filter { it.id !in linked }.map { Piece(it.id, it.occurrenceID, it.interval) }
+        val sounds = timeline.audio.filter { it.followsVideo == null }.map { Piece(it.id, it.occurrenceID, it.interval) }
+        val pictureStarts = starts(pictures, result.video.associate { it.id to it.interval }, selection.video)
+        val soundStarts = starts(sounds, result.audio.associate { it.id to it.interval }, selection.audio)
+        if (pictureStarts.isNotEmpty()) {
+            result = result.copy(video = result.video.map { v -> pictureStarts[v.id]?.let { v.copy(start = it) } ?: v })
+        }
+        if (soundStarts.isNotEmpty()) {
+            result = result.copy(audio = result.audio.map { a -> soundStarts[a.id]?.let { a.copy(start = it) } ?: a })
+        }
+        return if (pictureStarts.isNotEmpty()) result.pruned() else result
+    }
+
+    /**
      * The picture [id] with [pauses] taken out of it, or none when null, with
      * the ripple of [replacingVideoContents]: the clip keeps its footage and
      * plays it shorter, and its transitions are scaled together only when

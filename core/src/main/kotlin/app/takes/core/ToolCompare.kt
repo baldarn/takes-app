@@ -47,6 +47,23 @@ object ToolCompare {
         each(base, ids) { state, at -> TimelineEditing.setSpeed(state, at, rate, id) }
 
     /**
+     * [base] with the video and independent audio items in [selection] played
+     * at [rate]; 1 plays them as recorded (Before).
+     */
+    fun paced(
+        base: EditState,
+        selection: TimelineSelection,
+        rate: Double,
+        id: String? = null,
+        removingOnly: String? = null,
+    ): EditState {
+        val speed = if (rate == 1.0) null else SpeedSettings(id = id ?: newID(), rate = rate)
+        return TrackEditState.editing(base) { timeline ->
+            TrackEditing.settingSpeed(timeline, speed, selection, removingOnly)
+        } ?: base
+    }
+
+    /**
      * The second of [to] that shows the frame [time] shows in [from], so that
      * switching between Before and After, or changing a speed, keeps the same
      * footage under the playhead: the clip found there by its id, at the same

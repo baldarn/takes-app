@@ -165,6 +165,11 @@ object ToolRegions {
         }
         val badges = TrackAudioRegions.badges(timeline).groupBy { it.itemID }
         for (item in timeline.audio) {
+            if (item.followsVideo == null) {
+                item.speed?.let { speed ->
+                    result += ToolRegion(EditorTool.Speed, speed.id, item.id, item.start.seconds, item.end.seconds, ToolRegionLabel.Rate(speed.rate))
+                }
+            }
             for (badge in badges[item.id].orEmpty()) {
                 val tool = if (badge.kind == AudioToolKind.Censor) EditorTool.CensorAudio else EditorTool.EnhanceAudio
                 result += ToolRegion(tool, badge.effectID, item.id, badge.interval.start.seconds, badge.interval.end.seconds, ToolRegionLabel.Tool, audio = badge)
@@ -248,7 +253,16 @@ object ToolRegions {
             }
             EditorTool.Text -> recipe { it.copy(texts = it.texts?.filter { t -> t.id != region.effectID }?.ifEmpty { null }) }
             EditorTool.Image -> recipe { it.copy(images = it.images?.filter { i -> i.id != region.effectID }?.ifEmpty { null }) }
-            EditorTool.Speed -> if (clip?.speed?.id == region.effectID) TimelineEditing.setSpeed(state, index, 1.0) else null
+            EditorTool.Speed -> {
+                if (clip?.speed?.id == region.effectID) {
+                    TimelineEditing.setSpeed(state, index, 1.0)
+                } else {
+                    timelineEdit(state) { timeline ->
+                        val sound = timeline.audio.firstOrNull { it.id == region.clipID && it.followsVideo == null && it.speed?.id == region.effectID }
+                        if (sound == null) timeline else TrackEditing.settingSpeed(timeline, null, TimelineSelection(audio = setOf(sound.id)), removingOnly = region.effectID)
+                    }
+                }
+            }
             EditorTool.Pauses -> if (clip?.pauses?.id == region.effectID) TimelineEditing.setPauses(state, index, null) else null
             EditorTool.Color -> recipe { if (it.color?.id == region.effectID) it.copy(color = null) else it }
             EditorTool.Crop -> recipe { if (it.crop?.id == region.effectID) it.copy(crop = null) else it }

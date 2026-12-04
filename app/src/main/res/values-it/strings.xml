@@ -726,7 +726,10 @@
     <string name="recorder_inserting_at">Inserimento a %1$s</string>
     <string name="recorder_at_end">Registra in coda</string>
     <string name="editor_speed">Velocità</string>
-    <string name="speed_note">Tutta la clip scorre più lenta o più veloce, immagine e audio, e l\'intonazione delle voci resta la stessa. Le clip successive si spostano.</string>
+    <string name="speed_note">L\'intonazione delle voci resta la stessa. I titoli seguono la clip, quindi cambia anche la loro durata. Lo slow motion ripete i fotogrammi.</string>
+    <string name="speed_mixed">Mista</string>
+    <string name="speed_decrease">Riduci velocità</string>
+    <string name="speed_increase">Aumenta velocità</string>
     <string name="speed_apply">Applica</string>
     <string name="speed_remove">Rimuovi la velocità</string>
     <string name="speed_slider">Velocità di riproduzione</string>

@@ -52,6 +52,11 @@ object YouRecSchema {
                 scopedFragments(item.objects("enhancements").map { it.string("id") } + item.objects("censorRegions").map { it.string("id") }, item.strings("spanningEffects"))
         }
         if (fragments) raise(16)
+        val extendedSpeed = audio.any { present(it["speed"]) } || contents.any { clip ->
+            val rate = ((clip["speed"] as? JsonObject)?.get("rate") as? JsonPrimitive)?.content?.toDoubleOrNull()
+            rate != null && (rate < 0.25 || rate > 4.0)
+        }
+        if (extendedSpeed) raise(17)
         // 10 is a kept canvasReference, which Takes never writes.
         return schema
     }

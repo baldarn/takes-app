@@ -2106,7 +2106,16 @@ private fun Editor(project: Project, store: ProjectStore, exporter: Exporter, mo
                             else -> opened.ranged(setOf(it.id)) { ToolRegions.removing(state, region) }
                         }
                     }
-                    EditorTool.Speed -> clip?.let { pacing = Pacing(saved, edit, listOf(it.id), null, null, it.rate, id = region.effectID) }
+                    EditorTool.Speed -> {
+                        if (clip != null) {
+                            pacing = Pacing(saved, edit, listOf(clip.id), TimelineSelection(video = setOf(clip.id)), null, null, clip.rate, id = region.effectID)
+                        } else {
+                            val sound = edit.toTimeline().audio.firstOrNull { it.id == region.clipID && it.followsVideo == null }
+                            if (sound != null) {
+                                pacing = Pacing(saved, edit, emptyList(), TimelineSelection(audio = setOf(sound.id)), null, null, sound.independentRate, id = region.effectID)
+                            }
+                        }
+                    }
                     // On a part, straight to the effect's controls (YouRec/VideoEffects/VideoEffectsEditor.swift:1094 at 57e5d91).
                     EditorTool.VideoEffects -> clip?.let {
                         val opened = EffectsWork.opening(state, on, it)
@@ -2399,8 +2408,14 @@ private fun Editor(project: Project, store: ProjectStore, exporter: Exporter, mo
                     SheetTool.Color to SheetEntry(canAdjust && scopeHasClips) {
                         coloring = Coloring(saved, toolScope.state, toolScope.clips, toolScope, toolScopeLabel, toolSubject?.color ?: ColorSettings())
                     },
-                    SheetTool.Speed to SheetEntry(canAdjust && scopeHasClips) {
-                        pacing = Pacing(saved, toolScope.state, toolScope.clips, toolScope, toolScopeLabel, toolSubject?.rate ?: 1.0)
+                    SheetTool.Speed to SheetEntry(canAdjust && (scopeHasClips || sounds.audio.isNotEmpty())) {
+                        val speedTargets = TimelineSelection(video = toolScope.clips.toSet(), audio = sounds.audio)
+                        val rates = (toolScope.state.clips.filter { it.id in speedTargets.video && it.frozenFrame == null }.map { it.rate } +
+                            toolScope.state.toTimeline().audio.filter { it.id in speedTargets.audio && it.followsVideo == null }.map { it.independentRate }).toSet()
+                        pacing = Pacing(
+                            saved, toolScope.state, toolScope.clips, speedTargets, toolScope, toolScopeLabel,
+                            initial = rates.singleOrNull() ?: 1.0, mixed = rates.size > 1,
+                        )
                     },
                     SheetTool.Pauses to SheetEntry(canAdjust && scopeHasClips) { pausing = Pausing(saved, toolScope.state, toolScope.clips, toolScopeLabel) },
                     // Enhance audio and Censor on the sounds of the scope, in the marked range when there is one.
