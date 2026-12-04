@@ -523,15 +523,16 @@ object TrackEditing {
     // MARK: At the playhead, and on a range
 
     /**
-     * The cut the playhead makes at second [time], put on the 1/30 s grid as
-     * the original puts it. Refused, with the same timeline, strictly inside
-     * a transition. When items are selected and the cut falls inside one of
-     * them (or what it is linked to), only those are cut: that is how sound
-     * that was unlinked is cut on its own. Otherwise everything under the
-     * playhead is cut. YouRec/TimelineEditing.swift:45-62.
+     * The cut the playhead makes at second [time], preserving the exact media
+     * timestamp (since export frame rates can differ from 30 fps). Refused,
+     * with the same timeline, strictly inside a transition. When items are
+     * selected and the cut falls inside one of them (or what it is linked to),
+     * only those are cut: that is how sound that was unlinked is cut on its
+     * own. Otherwise everything under the playhead is cut.
+     * YouRec/TimelineEditing.swift:45-62.
      */
     fun splitAtPlayhead(timeline: TrackTimeline, time: Double, selectedItems: Set<String> = emptySet()): TrackTimeline {
-        val point = EditTime.of(RangeEditing.quantize(time))
+        val point = EditTime.of(time)
         TrackLayout.of(timeline).transition(time)?.let { if (time > it.range.start + 0.00001 && time < it.range.endInclusive - 0.00001) return timeline }
         if (selectedItems.isNotEmpty()) {
             val selected = TrackLinking.selection(timeline, selectedItems)

@@ -81,6 +81,14 @@ class TrackEditingTest {
         assertEquals(listOf(ticks(0.0), ticks(1.0), ticks(2.0)), cut.audio.map { it.start })
     }
 
+    @Test
+    fun aCutPreservesOffGridTimestamp() {
+        val cut = TrackEditing.splitAtPlayhead(baseline, 1.01)
+        assertEquals(listOf(ticks(0.0), ticks(1.01), ticks(2.0)), cut.video.map { it.start })
+        assertEquals(listOf(ticks(0.0), ticks(1.01), ticks(2.0)), cut.audio.map { it.start })
+        assertAtRest("split off-grid", cut, listOf(source))
+    }
+
     /** Tests/TrackTimelineTests.swift:75-82: a split makes independent linked pairs and a bookmark on the footage is neither doubled nor lost. */
     @Test
     fun aSplitMakesLinkedPairsAndKeepsBookmarksOnTheirFootage() {

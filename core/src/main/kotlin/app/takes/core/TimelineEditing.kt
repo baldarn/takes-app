@@ -202,7 +202,7 @@ object TimelineEditing {
 
     /** [split]; with [sounds] false the sound items are left whole, as an insertion needs them (`insert-moves-sound-items`). */
     private fun split(state: EditState, time: Double, sounds: Boolean): EditState? {
-        // Off a sequence: the original's cut at the playhead, on the 1/30 s grid, of everything under it ([TrackEditing.splitAtPlayhead]).
+        // Off a sequence: the original's cut at the playhead, preserving the exact timestamp, of everything under it ([TrackEditing.splitAtPlayhead]).
         if (!state.isSequence) return if (time.isFinite()) TrackEditState.editing(state) { TrackEditing.splitAtPlayhead(it, time) } else null
         val base = TrackWrapping.fitted(state)
         val clips = base.clips
