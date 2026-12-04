@@ -373,7 +373,7 @@ object TrackSequenceView {
 
     // MARK: TimelineEditing
 
-    /** [TimelineEditing.split]: the cut at the playhead, on the 1/30 s grid, of everything under it ([TrackEditing.splitAtPlayhead]). */
+    /** [TimelineEditing.split]: the cut at the playhead, preserving the exact timestamp, of everything under it ([TrackEditing.splitAtPlayhead]). */
     fun split(state: EditState, time: Double): SequenceResult? =
         if (!time.isFinite()) null else through(state) { TrackEditing.splitAtPlayhead(it, time) }
 
