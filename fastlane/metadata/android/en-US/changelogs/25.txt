@@ -1,0 +1,1 @@
+• Two cameras: recover automatically when a phone rejects stabilization, fixed 30 fps, or 1080p at startup, stepping down to a working setup or back to one camera without a black screen.

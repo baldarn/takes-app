@@ -1,0 +1,1 @@
+• Due fotocamere: ripristino automatico se il telefono rifiuta stabilizzazione, 30 fps fissi o 1080p all'avvio, scalando a una configurazione compatibile o tornando a una fotocamera senza schermo nero.
