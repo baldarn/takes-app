@@ -37,6 +37,7 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.ExperimentalMirrorMode
@@ -45,6 +46,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.AudioStats
@@ -66,6 +68,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import app.takes.core.CaptureEffectsFile
 import app.takes.core.CapturedEffectAnalysis
 import app.takes.core.ChromaScreen
@@ -408,6 +412,7 @@ class CaptureController(private val context: Context, private val store: Project
     }
 
     private fun release() {
+        clearDualWatch()
         provider?.unbindAll()
         camera = null
         concurrent = null
@@ -530,7 +535,7 @@ class CaptureController(private val context: Context, private val store: Project
      * The preview and the recording for [format]. Each part of the format was asked of the camera before
      * (see [offers]), so nothing here is requested from a camera that does not have it.
      */
-    private fun build(format: CaptureFormat, rotation: Int, effects: Int = 0, mirrors: Boolean = true): UseCases {
+    private fun build(format: CaptureFormat, rotation: Int, effects: Int = 0, mirrors: Boolean = true, qualityOverride: Quality? = null): UseCases {
         val preview = Preview.Builder()
             // Same shape as the recorded movie, so the preview shows the real frame.
             .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY).build())
@@ -541,7 +546,7 @@ class CaptureController(private val context: Context, private val store: Project
             .also { Camera2Interop.Extender(it).setSessionCaptureCallback(focus.results) }
             .build()
         surface?.let(preview::setSurfaceProvider)
-        val quality = if (format.ultraHD) Quality.UHD else Quality.FHD
+        val quality = qualityOverride ?: if (format.ultraHD) Quality.UHD else Quality.FHD
         val recorder = recorder(audioSource)
             .setQualitySelector(QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality)))
             // The original's bit rate: six bits for each pixel of the frame. The encoder keeps it within what it accepts.
@@ -586,17 +591,18 @@ class CaptureController(private val context: Context, private val store: Project
         }.onFailure { Log.w("CaptureController", "The recording keeps the camcorder profile's sound", it) }
     }
 
-    private fun bind(choice: CameraChoice) {
+    private fun bind(choice: CameraChoice, dualAttempt: Int = 0) {
         target = choice
         val provider = provider ?: return
         // A recorder is given a new surface only in front and when no segment is being saved: [close] binds then.
         if (phase == Phase.Saving || !inFront) { stale = true; return }
         stale = false
+        clearDualWatch()
         // A persistent recording pauses while nothing is bound and resumes by itself.
         provider.unbindAll()
         concurrent = null
         if (dualActive) {
-            if (bindDual(provider)) return
+            if (bindDual(provider, dualAttempt)) return
             // As the original: one camera again, and the person is told. CaptureController.swift:995, 1010-1015.
             dualActive = false
             message = context.getString(R.string.recorder_dual_failed)
@@ -822,12 +828,23 @@ class CaptureController(private val context: Context, private val store: Project
     /** The camera that carries the preview and the recording: a rear one where the pair has it. */
     private fun dualHost(feeds: List<CameraChoice>): Int = feeds.indexOfFirst { !it.front }.takeIf { it >= 0 } ?: 0
 
+    private val dualStateObservers = mutableListOf<Pair<LiveData<CameraState>, Observer<CameraState>>>()
+    private var dualWatchdog: Job? = null
+
+    private fun clearDualWatch() {
+        dualWatchdog?.cancel()
+        dualWatchdog = null
+        dualStateObservers.forEach { (live, observer) -> live.removeObserver(observer) }
+        dualStateObservers.clear()
+    }
+
     /**
      * Binds the pair in use: the host camera with the preview and the recording, both drawn by [frames] from the two
      * cameras' frames, and the other with a picture of its own for [frames]. 1080p, 30 frames a second, SDR, as the
-     * original (MultiCameraCapture.swift:113-160). False when the phone refuses the pair.
+     * original (MultiCameraCapture.swift:113-160), stepping down to unfixed rate, unstabilized, or 720p when the
+     * phone refuses a stricter concurrent setup. False when the phone refuses the pair synchronously.
      */
-    private fun bindDual(provider: ProcessCameraProvider): Boolean {
+    private fun bindDual(provider: ProcessCameraProvider, startAttempt: Int = 0): Boolean {
         val pair = dualPair ?: return false
         val feeds = listOfNotNull(dualChoice(pair.first), dualChoice(pair.second))
         if (feeds.size != 2) return false
@@ -836,17 +853,32 @@ class CaptureController(private val context: Context, private val store: Project
         val guestChoice = feeds[1 - host]
         val writing = phase == Phase.Recording
         // Stabilize steadies each camera that can, and the pair is bound without it where the phone refuses it with. MultiCameraCapture.swift:113-160.
-        val attempts = listOf(settings.stabilization, false).distinct().flatMap { stabilize -> listOf(true, false).map { stabilize to it } }
-        for ((stabilize, fixed) in attempts) {
-            val wanted = CaptureFormat.of(CaptureFormat.Wish(false, false, stabilize), hostChoice.offers)
+        val attempts = DualCameraControls.attempts(settings.stabilization)
+        for (index in startAttempt until attempts.size) {
+            val attempt = attempts[index]
+            val wanted = CaptureFormat.of(CaptureFormat.Wish(false, false, attempt.stabilize), hostChoice.offers)
             if (!writing) {
-                format = if (fixed) wanted else wanted.copy(fixedRate = false)
-                cases = build(format, cases.video.targetRotation, CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE, mirrors = false)
+                format = if (attempt.fixedRate) wanted else wanted.copy(fixedRate = false)
+                cases = build(
+                    format,
+                    cases.video.targetRotation,
+                    CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE,
+                    mirrors = false,
+                    qualityOverride = if (attempt.hd) Quality.HD else null,
+                )
             }
-            val guestSteady = stabilize && guestChoice.offers.previewStabilization
+            val guestSteady = attempt.stabilize && guestChoice.offers.previewStabilization
+            val guestResolution = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                .apply {
+                    if (attempt.hd) {
+                        setResolutionStrategy(ResolutionStrategy(android.util.Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    }
+                }
+                .build()
             val guest = Preview.Builder()
-                .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY).build())
-                .apply { if (fixed) setTargetFrameRate(THIRTY) }
+                .setResolutionSelector(guestResolution)
+                .apply { if (attempt.fixedRate) setTargetFrameRate(THIRTY) }
                 .apply { if (guestSteady) setPreviewStabilizationEnabled(true) }
                 .build()
                 .also { it.setSurfaceProvider(frames.dualGuest) }
@@ -875,7 +907,7 @@ class CaptureController(private val context: Context, private val store: Project
             // The cameras steadied, for Stabilize's status. MultiCameraCapture.swift:321-328.
             val hostSteady = format.stabilization != CaptureFormat.Stabilization.Off
             dualStabilized = if (!settings.stabilization) null
-                else feeds.filterIndexed { index, _ -> if (index == host) hostSteady else guestSteady }.map { it.label }
+                else feeds.filterIndexed { i, _ -> if (i == host) hostSteady else guestSteady }.map { it.label }
             dualSteady = hostSteady
             val hostCamera = bound.cameras.firstOrNull { Camera2CameraInfo.from(it.cameraInfo).cameraId == hostChoice.id } ?: bound.cameras.first()
             // Both lenses at their own 1×, as the original sets each device's zoom (MultiCameraCapture.swift:143).
@@ -890,10 +922,93 @@ class CaptureController(private val context: Context, private val store: Project
             zoom = 1.0
             frames.resetDualReport()
             updateFrames()
+            watchDualHealth(bound, index, attempts.size)
             return true
         }
         frames.dual = null
         return false
+    }
+
+    /**
+     * Watches both concurrent cameras after [bindDual] succeeds synchronously: Camera2 can still reject the stream
+     * configuration or fail to open one or both cameras asynchronously, leaving the preview black without an error.
+     */
+    private fun watchDualHealth(bound: ConcurrentCamera, attemptIndex: Int, totalAttempts: Int) {
+        clearDualWatch()
+        var escalated = false
+        var recoverableErrorAt: Long? = null
+        fun escalate() {
+            if (escalated) return
+            escalated = true
+            escalateDual(attemptIndex + 1, totalAttempts)
+        }
+        for (cam in bound.cameras) {
+            val live = cam.cameraInfo.cameraState
+            val observer = Observer<CameraState> { state ->
+                if (!dualActive || concurrent !== bound || escalated) return@Observer
+                val error = state.error ?: run {
+                    if (state.type == CameraState.Type.OPEN) recoverableErrorAt = null
+                    return@Observer
+                }
+                Log.w("TwoCameras", "Camera error on attempt $attemptIndex: code=${error.code}, type=${error.type}")
+                if (error.type == CameraState.ErrorType.CRITICAL) {
+                    escalate()
+                } else if (recoverableErrorAt == null) {
+                    recoverableErrorAt = SystemClock.elapsedRealtime()
+                }
+            }
+            live.observeForever(observer)
+            dualStateObservers += live to observer
+        }
+        dualWatchdog = scope.launch {
+            val deadline = SystemClock.elapsedRealtime() + 4_000L
+            while (SystemClock.elapsedRealtime() < deadline) {
+                delay(250)
+                if (!dualActive || !attached || !inFront || concurrent !== bound || phase == Phase.Recording || phase == Phase.Saving || escalated) {
+                    return@launch
+                }
+                val report = frames.dualReport()
+                val allOpen = bound.cameras.all {
+                    val s = it.cameraInfo.cameraState.value
+                    s?.type == CameraState.Type.OPEN && s.error == null
+                }
+                if (allOpen && report.composed > 0 && report.guestFrames > 0) {
+                    return@launch
+                }
+                val errAt = recoverableErrorAt
+                if (errAt != null && SystemClock.elapsedRealtime() - errAt >= 1_500L) {
+                    escalate()
+                    return@launch
+                }
+            }
+            if (!dualActive || !attached || !inFront || concurrent !== bound || phase == Phase.Recording || phase == Phase.Saving || escalated) {
+                return@launch
+            }
+            val report = frames.dualReport()
+            val anyError = bound.cameras.any { it.cameraInfo.cameraState.value?.error != null }
+            val allOpen = bound.cameras.all { it.cameraInfo.cameraState.value?.type == CameraState.Type.OPEN }
+            if (anyError || !allOpen || report.composed == 0 || report.guestFrames == 0) {
+                Log.w(
+                    "TwoCameras",
+                    "Dual camera startup stalled on attempt $attemptIndex (allOpen=$allOpen, anyError=$anyError, composed=${report.composed}, guestFrames=${report.guestFrames})",
+                )
+                escalate()
+            }
+        }
+    }
+
+    private fun escalateDual(nextAttempt: Int, totalAttempts: Int) {
+        clearDualWatch()
+        if (!dualActive || !attached || !inFront || phase == Phase.Recording || phase == Phase.Saving) return
+        if (nextAttempt < totalAttempts) {
+            Log.w("TwoCameras", "Retrying dual cameras with fallback attempt $nextAttempt")
+            (target ?: current)?.let { bind(it, dualAttempt = nextAttempt) }
+        } else {
+            Log.w("TwoCameras", "All dual camera attempts failed; falling back to single camera")
+            dualActive = false
+            message = context.getString(R.string.recorder_dual_failed)
+            rebind()
+        }
     }
 
     // MARK: Live camera moves: Crash Zoom and Dolly Zoom (CaptureController.swift:212-233, 1382-1389, 2005-2106).

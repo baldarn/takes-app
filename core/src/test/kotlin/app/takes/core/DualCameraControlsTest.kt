@@ -164,4 +164,25 @@ class DualCameraControlsTest {
         assertFalse(DualCameraControls.recordsPair(classes, outputs, listOf(15..24, 60..60)))
         assertFalse(DualCameraControls.recordsPair(emptyList(), outputs, listOf(30..30)))
     }
+
+    @Test fun attemptsRelaxFixedRateStabilizationThenResolution() {
+        assertEquals(
+            listOf(
+                DualCameraControls.Attempt(stabilize = true, fixedRate = true, hd = false),
+                DualCameraControls.Attempt(stabilize = true, fixedRate = false, hd = false),
+                DualCameraControls.Attempt(stabilize = false, fixedRate = true, hd = false),
+                DualCameraControls.Attempt(stabilize = false, fixedRate = false, hd = false),
+                DualCameraControls.Attempt(stabilize = false, fixedRate = false, hd = true),
+            ),
+            DualCameraControls.attempts(stabilization = true),
+        )
+        assertEquals(
+            listOf(
+                DualCameraControls.Attempt(stabilize = false, fixedRate = true, hd = false),
+                DualCameraControls.Attempt(stabilize = false, fixedRate = false, hd = false),
+                DualCameraControls.Attempt(stabilize = false, fixedRate = false, hd = true),
+            ),
+            DualCameraControls.attempts(stabilization = false),
+        )
+    }
 }
