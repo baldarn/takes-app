@@ -352,6 +352,19 @@ fun RecorderScreen(capture: CaptureController, store: ProjectStore, openEditor: 
                 colour = stringResource(if (capture.format.hdr) R.string.recorder_color_hdr else R.string.recorder_color_sdr),
                     Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
                 ) { settingsOpen = true }
+                var promptTake by remember { mutableStateOf(0) }
+                var previousPhase by remember { mutableStateOf(capture.phase) }
+                LaunchedEffect(capture.phase) {
+                    if (previousPhase == Phase.Idle && capture.phase == Phase.Recording) promptTake += 1
+                    previousPhase = capture.phase
+                }
+                CameraTeleprompter(
+                    recording = capture.phase == Phase.Recording,
+                    rewindKey = promptTake,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 140.dp),
+                )
                 val usable = capture.ready && capture.phase != Phase.Saving && cover == null
                 val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 // In landscape the three take buttons form a rail at one end, and the rest stands at the bottom between

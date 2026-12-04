@@ -105,25 +105,46 @@ private val Secondary = Color(0xFF98989F)
 @Composable
 internal fun CameraSettings(capture: CaptureController, project: Project?, frontLight: Boolean, setFrontLight: (Boolean) -> Unit, close: () -> Unit) {
     var more by rememberSaveable { mutableStateOf(false) }
-    BackHandler { if (more) more = false else close() }
+    var teleprompter by rememberSaveable { mutableStateOf(false) }
+    BackHandler {
+        when {
+            teleprompter -> teleprompter = false
+            more -> more = false
+            else -> close()
+        }
+    }
     // A tap beside the panel closes it and a tap on the panel does nothing, neither with a ripple.
     val quiet = remember { MutableInteractionSource() }
-    val title = stringResource(if (more) R.string.recorder_settings_more else R.string.recorder_settings_title)
+    val title = stringResource(
+        when {
+            teleprompter -> R.string.teleprompter_title
+            more -> R.string.recorder_settings_more
+            else -> R.string.recorder_settings_title
+        },
+    )
     // In landscape the quick panel stands at the end of the screen, as tall as it, and at most 496 wide or 70 % of the
     // width, as in the original (RecorderView.swift:685-688); it scrolls when it is taller than the screen.
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (more) 1f else 0.25f))
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (more || teleprompter) 1f else 0.25f))
             .clickable(quiet, null, onClick = close).semantics { paneTitle = title },
         contentAlignment = if (landscape) Alignment.CenterEnd else Alignment.BottomCenter,
     ) {
-        if (more) {
+        if (teleprompter) {
+            Column(
+                Modifier.fillMaxSize().background(PanelGrey).clickable(quiet, null) {}
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            ) {
+                TitleBar(title, close) { teleprompter = false }
+                TeleprompterSettingsScreen(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
+            }
+        } else if (more) {
             Column(
                 Modifier.fillMaxSize().background(PanelGrey).clickable(quiet, null) {}
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
             ) {
                 TitleBar(title, close) { more = false }
-                MoreSettings(capture, project)
+                MoreSettings(capture, project, openTeleprompter = { teleprompter = true })
             }
         } else {
             Column(
@@ -372,8 +393,9 @@ private fun RecordingColor(capture: CaptureController) {
 
 /** The sections of "More settings", in the original's order; the ones that need work on the camera come with it. */
 @Composable
-private fun MoreSettings(capture: CaptureController, project: Project?) {
+private fun MoreSettings(capture: CaptureController, project: Project?, openTeleprompter: () -> Unit) {
     val settings = capture.settings
+    val prompt = rememberTeleprompterState()
     var credits by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
@@ -382,6 +404,13 @@ private fun MoreSettings(capture: CaptureController, project: Project?) {
         SettingsSection(stringResource(R.string.recorder_settings_project)) {
             SettingsRow { Text(project?.title ?: stringResource(R.string.recorder_new_project), color = Color.White) }
             SettingsRow { SettingsNote(stringResource(R.string.recorder_settings_captured, clock(project?.capturedDuration ?: 0.0))) }
+        }
+        SettingsSection(stringResource(R.string.teleprompter_title)) {
+            SettingsRow(Modifier.clickable(role = Role.Button, onClick = openTeleprompter)) {
+                Text(stringResource(R.string.teleprompter_title), color = Color.White, modifier = Modifier.weight(1f))
+                Text(stringResource(if (prompt.enabled) R.string.teleprompter_on else R.string.teleprompter_off), color = Secondary)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Secondary)
+            }
         }
         // RecorderView.swift:1340-1349: other apps' audio while the camera is in use, between takes.
         SettingsSection(stringResource(R.string.recorder_settings_audio)) {
