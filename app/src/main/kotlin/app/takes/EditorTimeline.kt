@@ -227,7 +227,8 @@ internal fun Timeline(
     val scale by rememberUpdatedState(pixelsPerSecond)
     val latestRows by rememberUpdatedState(rows)
     val onMove by rememberUpdatedState(moveDrag)
-    val latestSoundRows by rememberUpdatedState(soundRows)
+    val visibleSoundRows = if (sounds.isEmpty()) 0 else (sounds.maxOf { it.track } + 1)
+    val latestSoundRows by rememberUpdatedState(visibleSoundRows)
     val latestMovingSounds by rememberUpdatedState(movingSounds)
     val latestBoundaries by rememberUpdatedState(boundaries)
     val onPickBoundary by rememberUpdatedState(pickBoundary)
@@ -290,7 +291,7 @@ internal fun Timeline(
     }
     BoxWithConstraints(
         // Clips at a fixed height from the top; audio tracks appear under them when there is sound.
-        Modifier.fillMaxWidth().height(120.dp + (strip - TileSize - WaveHeight) + if (sounds.isEmpty()) 0.dp else TrackHeight * soundRows).background(Panel)
+        Modifier.fillMaxWidth().height(120.dp + (strip - TileSize - WaveHeight) + if (sounds.isEmpty()) 0.dp else TrackHeight * visibleSoundRows).background(Panel)
             .onGloballyPositioned { windowTop = it.positionInWindow().y }.pointerInput(Unit) {
             // Two fingers zoom, as the original's pinch (EditorTimeline.swift:577-582): null as they land, then how many
             // times as far apart they are. Meanwhile nothing scrolls, trims or levels.
@@ -515,7 +516,7 @@ internal fun Timeline(
             val mutedNote = stringResource(R.string.sound_muted)
             val selectLabel = stringResource(R.string.selection_select)
             val toggleLabel = stringResource(R.string.selection_toggle)
-            if (sounds.isNotEmpty()) for (track in 0 until soundRows) {
+            if (sounds.isNotEmpty()) for (track in 0 until visibleSoundRows) {
                 Box(Modifier.width(width).height(TrackHeight).padding(top = 3.dp)) {
                     for (item in sounds) {
                         if (item.track != track) continue
@@ -995,6 +996,10 @@ private fun PictureRows(
         }
         clips.forEachIndexed { index, clip ->
             val file = files[clip.sourceID] ?: return@forEachIndexed
+            val compact = rows.moving.isNotEmpty() || rows.overlaps.getOrElse(index) { false }
+            val clipTile = if (compact) tile else TileSize
+            val clipWave = if (compact) wave else WaveHeight
+            val clipTop = if (compact) (rows.rows[index] * pitch).roundToInt() else 0
             key(clip.id) {
                 ClipStrip(
                     clip, file, index == current && trim?.index.let { it == null || it == index },
@@ -1003,7 +1008,7 @@ private fun PictureRows(
                     trimsEnd = trim?.leading == false || rows.trimsRight.getOrElse(index) { true },
                     offset = (rows.starts[index] * pixelsPerSecond).toFloat(), pixelsPerSecond = pixelsPerSecond, viewport = viewport, scroll = scroll,
                     openTitle = { openTitle(index, it) }, openImage = { openImage(index, it) }, select = { select(clip.id) }, toggle = { toggle(clip.id) },
-                    top = (rows.rows[index] * pitch).roundToInt(), tileHeight = tile, waveHeight = wave,
+                    top = clipTop, tileHeight = clipTile, waveHeight = clipWave,
                     outline = GhostColor.takeIf { clip.id in rows.moving }, soundless = clip.id in soundless, linkedParts = links?.edges?.get(clip.id)?.memberCount ?: 0,
                     start = rows.starts[index], origin = origins[clip.id] ?: rows.starts[index], filmstrip = filmstrip,
                 )
@@ -1013,8 +1018,11 @@ private fun PictureRows(
         if (marked != null) {
             clips.forEachIndexed { index, clip ->
                 if (!marked.clip(clip.id)) return@forEachIndexed
-                Box(Modifier.offset { IntOffset(0, (rows.rows[index] * pitch).roundToInt()) }) {
-                    MarkedPart(marked, rows.starts[index], rows.starts[index] + clip.duration, pixelsPerSecond, tile + wave)
+                val compact = rows.moving.isNotEmpty() || rows.overlaps.getOrElse(index) { false }
+                val clipTop = if (compact) (rows.rows[index] * pitch).roundToInt() else 0
+                val clipHeight = if (compact) tile + wave else TileSize + WaveHeight
+                Box(Modifier.offset { IntOffset(0, clipTop) }) {
+                    MarkedPart(marked, rows.starts[index], rows.starts[index] + clip.duration, pixelsPerSecond, clipHeight)
                 }
             }
             marked.range?.let { RangeGuides(it, pixelsPerSecond, Modifier.matchParentSize()) }

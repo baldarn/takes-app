@@ -59,6 +59,8 @@ internal class TimelineRows(
     val trimsLeft: List<Boolean> = rows.map { true },
     val trimsRight: List<Boolean> = rows.map { true },
     val markers: List<TransitionMarker> = emptyList(),
+    /** Whether each clip shares its time with a clip on another row (YouRec/EditorTimeline.swift `233aeab`). */
+    val overlaps: List<Boolean> = rows.map { false },
 ) {
     /** The clip number on [row] playing at timeline second [time], if any. */
     fun clipAt(clips: List<TimelineClip>, row: Int, time: Double): Int? = clips.indices.firstOrNull { index ->
@@ -85,11 +87,21 @@ internal class TimelineRows(
                 val on = listOfNotNull(join.outgoingID, join.incomingID).mapNotNull { rowOf[it] }.distinct().ifEmpty { return@mapNotNull null }
                 TransitionMarker(join.time, join.videoRange.start, join.videoRange.endInclusive, on.min(), on, style, join.edge, null)
             }
+            val ends = state.clips.indices.map { starts[it] + state.clips[it].duration }
+            val overlaps = if (moving != null) {
+                rows.map { rows.any { r -> r > 0 } }
+            } else {
+                state.clips.indices.map { i ->
+                    rows[i] > 0 || state.clips.indices.any { j ->
+                        j != i && rows[j] > 0 && starts[j] < ends[i] - 1e-6 && ends[j] > starts[i] + 1e-6
+                    }
+                }
+            }
             return TimelineRows(
                 starts, rows, (rows.maxOrNull() ?: 0) + 1, state.duration,
                 TrackEditState.pictureGaps(state).filter { it.end - it.start > 1e-6 },
                 moving.orEmpty(), ghost,
-                state.clips.map { lanes[it.id]?.trimsLeft ?: true }, state.clips.map { lanes[it.id]?.trimsRight ?: true }, markers,
+                state.clips.map { lanes[it.id]?.trimsLeft ?: true }, state.clips.map { lanes[it.id]?.trimsRight ?: true }, markers, overlaps,
             )
         }
     }
