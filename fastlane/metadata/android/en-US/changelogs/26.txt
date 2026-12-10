@@ -1,0 +1,5 @@
+• Teleprompter in the camera with manual scrolling or timed reading.
+• Speed edits from 5% to 1000% on video and independent audio tracks.
+• Exact timeline splits without 30 fps rounding; extra tracks shown only at overlaps.
+• Microphone recovery after phone calls or audio focus loss.
+• AI Server for remote editing over local Wi-Fi.

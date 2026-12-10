@@ -1,0 +1,5 @@
+• Teleprompter nella fotocamera con scorrimento manuale o a tempo.
+• Velocità dal 5% al 1000% su video e tracce audio indipendenti.
+• Tagli sulla timeline al millisecondo senza arrotondamento a 30 fps; tracce extra solo dove ci sono sovrapposizioni.
+• Ripristino del microfono dopo chiamate o perdita dell'audio.
+• Server AI per il montaggio remoto via Wi-Fi locale.
