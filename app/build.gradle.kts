@@ -95,6 +95,10 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.camera.view)
+    constraints {
+        // camera-view asks for fragment 1.1.0 at runtime, which Google Play flags as outdated.
+        implementation(libs.androidx.fragment)
+    }
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.transformer)
